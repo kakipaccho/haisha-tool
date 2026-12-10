@@ -1049,6 +1049,18 @@ button:active {
 }
 
 
+/* ===== 部員の表示切り替え ===== */
+.person-part-label {
+  display: block;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.person[data-display-mode="part"],
+.person[data-display-mode="both"] {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
   </style>
 </head>
 
@@ -1087,6 +1099,7 @@ button:active {
     <button type="button" onclick="showContactLayout()">📷 連絡用表示</button>
     <button type="button" onclick="copyContactText()">📋 コピー用テキスト</button>
     <button type="button" onclick="hideContactLayout()">🙈 非表示</button>
+    <button type="button" id="member-display-button" onclick="toggleMemberDisplay()">👤 表示：名前</button>
   </div>
 </div>
 
@@ -1157,6 +1170,52 @@ button:active {
 
   <script>
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbwiL44FlJHSHGdn9tboQEsfH8pt2fLA0X3GxhHZIXFkrh1TRfZ_OY0pUlWdESiSCatT/exec';
+
+// 表示だけを切り替え、保存用の名前と元のパートは保持する
+let memberDisplayMode = 'name';
+const PART_SHORT_NAMES = new Map(Object.entries({
+  'フルート': 'Fl', 'ピッコロ': 'Picc',
+  'クラリネット': 'Cl', 'バスクラリネット': 'B.Cl',
+  'サックス': 'Sax', 'アルトサックス': 'A.Sax',
+  'テナーサックス': 'T.Sax', 'バリトンサックス': 'B.Sax',
+  'ソプラノサックス': 'S.Sax',
+  'トランペット': 'Tp', 'ホルン': 'Hr', 'トロンボーン': 'Tb',
+  'ユーフォニアム': 'Euph', 'ユーフォニウム': 'Euph',
+  'チューバ': 'Tuba', 'テューバ': 'Tuba', 'パーカッション': 'Perc',
+  'オーボエ': 'Ob', 'ファゴット': 'Fg', 'コントラバス': 'Cb'
+}));
+
+function getPersonName(person) {
+  return String(person.dataset.familyName || '').trim();
+}
+
+function getShortPartName(part) {
+  const raw = String(part || '').trim();
+  const key = raw.normalize('NFKC').replace(/\s+/g, '').replace(/サクソフォン|サクソフォーン|サキソフォン/g, 'サックス');
+  return PART_SHORT_NAMES.get(key) || raw;
+}
+
+function updatePersonDisplay(person) {
+  const name = getPersonName(person);
+  const part = getShortPartName(person.dataset.part);
+  person.dataset.displayMode = memberDisplayMode;
+  person.title = part ? `${name}（${part}）` : name;
+  person.textContent = memberDisplayMode === 'part' && part ? part : name;
+  if (memberDisplayMode === 'both' && part) {
+    const label = document.createElement('span');
+    label.className = 'person-part-label';
+    label.textContent = part;
+    person.appendChild(label);
+  }
+}
+
+function toggleMemberDisplay() {
+  const modes = ['name', 'part', 'both'];
+  memberDisplayMode = modes[(modes.indexOf(memberDisplayMode) + 1) % modes.length];
+  document.querySelectorAll('.person').forEach(updatePersonDisplay);
+  const labels = {name: '👤 表示：名前', part: '🎺 表示：楽器', both: '👤🎺 表示：両方'};
+  document.getElementById('member-display-button').textContent = labels[memberDisplayMode];
+}
 
 let draggedItem = null;
 let selectedPerson = null;
@@ -1238,7 +1297,9 @@ function createPersonElement(item) {
   person.className = 'person';
   person.classList.add(getPartClass(item.part));
   person.draggable = true;
-  person.textContent = item.familyName;
+  person.dataset.familyName = String(item.familyName || '');
+  person.dataset.part = String(item.part || '');
+  updatePersonDisplay(person);
   setupPerson(person);
   return person;
 }
@@ -1325,13 +1386,13 @@ function autoPlaceParentChild(car) {
   if (!peopleArea || !zone || !carName) return;
 
   const alreadyInThisCar = [...zone.querySelectorAll('.person')].some(person =>
-    normalizeFamilyName(person.textContent) === carName
+    normalizeFamilyName(getPersonName(person)) === carName
   );
 
   if (alreadyInThisCar) return;
 
   const targetPerson = [...peopleArea.querySelectorAll('.person')].find(person =>
-    normalizeFamilyName(person.textContent) === carName
+    normalizeFamilyName(getPersonName(person)) === carName
   );
 
   if (!targetPerson) return;
@@ -1438,7 +1499,7 @@ function restoreSavedData(savedData, selectedEvent, selectedRoute) {
 
     (savedCar.members || []).forEach(memberName => {
       const person = [...document.querySelectorAll('#people-area .person')].find(person =>
-        person.textContent.trim() === memberName
+        getPersonName(person) === memberName
       );
 
       if (person) {
@@ -1543,7 +1604,7 @@ function setupPerson(person) {
 
     const selectedName = document.getElementById('selected-name');
     if (selectedName) {
-      selectedName.textContent = `選択中：${person.textContent}`;
+      selectedName.textContent = `選択中：${getPersonName(person)}`;
     }
   }
 
@@ -1715,7 +1776,7 @@ function deletePerson() {
   if (name === '') return;
 
   document.querySelectorAll('.person').forEach(person => {
-    if (person.textContent.trim() === name) {
+    if (getPersonName(person) === name) {
       person.remove();
     }
   });
@@ -1877,7 +1938,7 @@ function getMembersFromCurrentScreen() {
     const members = [];
 
     car.querySelectorAll('.person').forEach(person => {
-      const name = person.textContent.trim();
+      const name = getPersonName(person);
       if (!name) return;
 
       const partClass = ['brass', 'woodwind', 'other'].find(className =>
@@ -2183,7 +2244,7 @@ async function saveToSheet() {
     const members = [];
 
     car.querySelectorAll('.person').forEach(person => {
-      members.push(person.textContent.trim());
+      members.push(getPersonName(person));
     });
 
     if (members.length === 0) return;
@@ -2229,7 +2290,7 @@ async function confirmDispatch() {
     const members = [];
 
     car.querySelectorAll('.person').forEach(person => {
-      const text = person.textContent.trim();
+      const text = getPersonName(person);
       if (text) members.push(text);
     });
 
